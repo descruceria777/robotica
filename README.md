@@ -18,7 +18,7 @@ Las guías siguen el texto de Peter Corke, *Robotics, Vision and Control* (Pytho
 | 05 | [Navegación: de lo reactivo a Nav2](05-navegacion-nav2/) | ✅ | ✅ Parte E | ✅ |
 | 06 | [Localización y mapeo (EKF, SLAM)](06-localizacion-y-slam/) | ✅ | ✅ Partes 1–4 | ✅ |
 | 07 | [Cinemática de manipuladores](07-cinematica-manipuladores/) | ✅ | — | — |
-| — | [Proyecto: Quadrotor + TurtleBot 3 cooperativos](proyecto-quadrotor-turtlebot3/) | — | Avance | — |
+| — | [Proyecto final: sistema UAV–UGV para asistencia tras un sismo](proyecto-quadrotor-turtlebot3/) | — | ✅ Final + presentación | LaTeX |
 
 Cada carpeta tiene un `README.md` con el resumen del laboratorio, la guía (`guia.pdf`, escrita en Typst en `guia.typ`), el informe entregado si existe, y en `src/` los scripts que se usaron.
 
@@ -48,7 +48,7 @@ robotica/
 ├── 06-localizacion-y-slam/
 │   └── src/parte1..4_*.py
 ├── 07-cinematica-manipuladores/
-└── proyecto-quadrotor-turtlebot3/
+└── proyecto-quadrotor-turtlebot3/   ← proyecto final (informe, presentación, LaTeX)
 ```
 
 ## Preparar el entorno

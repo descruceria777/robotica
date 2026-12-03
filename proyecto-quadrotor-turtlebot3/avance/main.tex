@@ -1,0 +1,341 @@
+% =====================================================================
+%  Informe de avance: control cooperativo UAV-UGV (mapeo y navegación)
+%  Compilar con pdflatex (o latexmk -pdf main.tex). Requiere babel-spanish.
+% =====================================================================
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\IfFileExists{lmodern.sty}{\usepackage{lmodern}}{\usepackage{mathptmx}\usepackage[scaled=.92]{helvet}}
+\usepackage{ragged2e}
+
+% --- Idioma (si babel-spanish no está instalado, se usa un respaldo) ---
+\IfFileExists{spanish.ldf}{%
+  \usepackage[spanish]{babel}%
+  \addto\captionsspanish{\renewcommand{\tablename}{Tabla}}%
+}{%
+  \usepackage[english]{babel}%
+  \AtBeginDocument{\renewcommand{\figurename}{Figura}\renewcommand{\tablename}{Tabla}\renewcommand{\refname}{Referencias}}%
+  \hyphenpenalty=10000 \exhyphenpenalty=10000
+  \AtBeginDocument{\RaggedRight}%
+}
+
+\usepackage[a4paper,margin=2.5cm]{geometry}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage[table]{xcolor}
+\usepackage{enumitem}
+\usepackage{float}
+\usepackage{placeins}
+\usepackage{fancyhdr}
+\usepackage{microtype}
+\usepackage[font=small,labelfont=bf,labelsep=period]{caption}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc}
+\usepackage[hidelinks,unicode,
+  pdftitle={Informe de avance: control cooperativo UAV-UGV},
+  pdfauthor={Daniel Santiago Escruceria Rosero; Jailer Ramiro Chapid Romero}]{hyperref}
+
+% --- Datos editables ---------------------------------------------------
+\newcommand{\integranteA}{Daniel Santiago Escruceria Rosero}
+\newcommand{\integranteB}{Jailer Ramiro Chapid Romero}
+\newcommand{\asignatura}{Robótica}
+\newcommand{\docente}{[Nombre del docente]}
+\newcommand{\fecha}{12 de noviembre de 2026}
+
+% --- Utilidades --------------------------------------------------------
+\newcommand{\pkg}[1]{\texttt{\detokenize{#1}}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcommand{\stDone}{\cellcolor{black!22}\textbf{Completado}}
+\newcommand{\stNext}{\cellcolor{black!8}\textbf{Siguiente}}
+\newcommand{\stPend}{Pendiente}
+\newcommand{\gc}{\cellcolor{black!35}}
+
+\emergencystretch=3em
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0.55em}
+\linespread{1.08}
+\setlist{itemsep=2pt,topsep=3pt}
+\renewcommand{\arraystretch}{1.18}
+
+\pagestyle{fancy}
+\fancyhf{}
+\renewcommand{\headrulewidth}{0.3pt}
+\lhead{\small Informe de avance --- Control cooperativo UAV--UGV}
+\cfoot{\small\thepage}
+
+\begin{document}
+
+% ======================= PORTADA =======================
+\begin{titlepage}
+\thispagestyle{empty}
+\centering
+\vspace*{1.2cm}
+{\large\bfseries UNIVERSIDAD NACIONAL DE COLOMBIA\par}
+{\large Sede Manizales\par}
+\vspace{2.6cm}
+{\Large\bfseries Informe de avance\par}
+\vspace{0.7cm}
+{\LARGE\bfseries Control cooperativo de un sistema multi-agente heterogéneo (UAV--UGV) para mapeo y navegación autónoma\par}
+\vspace{0.7cm}
+{\large\itshape Implementación en ROS~2 Jazzy y Gazebo Sim a partir de un proyecto de referencia\par}
+\vfill
+{\bfseries Integrantes\par}
+\integranteA\par
+\integranteB\par
+\vspace{1.2cm}
+{\bfseries Asignatura:} \asignatura\par
+{\bfseries Docente:} \docente\par
+\vspace{1.2cm}
+\fecha\par
+\vspace{1cm}
+\end{titlepage}
+
+% ======================= RESUMEN =======================
+\section*{Resumen}
+Este informe presenta el avance del proyecto que simulará un sistema multi-agente heterogéneo formado por un cuadricóptero (UAV) y un robot terrestre TurtleBot3 (UGV). El UAV recorre un escenario desconocido y construye un mapa bidimensional mediante SLAM; el TurtleBot3 usa ese mapa para navegar de forma autónoma hasta los destinos que indica el operador.
+
+El proyecto toma como referencia el trabajo de integración curricular de Aldás López (EPN, 2022) \cite{aldas2022}, desarrollado sobre ROS Kinetic, y lo adapta al entorno disponible en el equipo: ROS~2 Jazzy, Gazebo Sim y Nav2 sobre Ubuntu 24.04. A la fecha se completaron el estudio del proyecto de referencia, la definición del alcance y de la arquitectura de la adaptación, y la validación del entorno base (simulación del TurtleBot3 con navegación autónoma en Nav2). Quedan pendientes los escenarios, el UAV, el SLAM, la integración y las pruebas.
+
+% ======================= 1 =======================
+\section{Introducción}
+Cuando un robot debe operar en un lugar desconocido o de difícil acceso, conviene que un agente aéreo reconozca primero el espacio y entregue un mapa a un agente terrestre que luego se desplace por sí solo \cite{aldas2022}. Este proyecto reproduce esa idea en simulación con dos tareas complementarias: el mapeo y localización simultáneos (SLAM) a cargo del UAV y la navegación autónoma a cargo del UGV.
+
+El documento resume el proyecto de referencia (sección~\ref{sec:ref}), los objetivos y el alcance de nuestra implementación (sección~\ref{sec:obj}), las adaptaciones necesarias (sección~\ref{sec:entorno}), la arquitectura propuesta (sección~\ref{sec:arq}), el estado de avance (sección~\ref{sec:avance}) y el plan para completarlo (secciones~\ref{sec:plan} a~\ref{sec:riesgos}).
+
+% ======================= 2 =======================
+\section{Proyecto de referencia}\label{sec:ref}
+El trabajo de Aldás López \cite{aldas2022}, dirigido por P.~J.~Cruz Dávalos en la Escuela Politécnica Nacional, simula en ROS y Gazebo un sistema de dos robots con dos tareas complementarias:
+\begin{itemize}
+  \item \textbf{Tarea 1, SLAM:} el UAV, equipado con un LiDAR 2D y teleoperado con el teclado, recorre un escenario desconocido y construye un mapa bidimensional que se guarda en disco.
+  \item \textbf{Tarea 2, navegación autónoma:} el TurtleBot3 carga ese mapa, se localiza con AMCL y navega hacia destinos indicados en RViz.
+\end{itemize}
+La cooperación es secuencial: el mapa que produce la tarea~1 es la entrada de la tarea~2. Cada tarea se integra en un archivo de lanzamiento propio (\pkg{MAIN_SLAM} y \pkg{MAIN_AUTO}) y se prueba en dos escenarios creados en Gazebo: \textbf{HOUSE}, una vivienda de una planta con seis habitaciones alrededor de una sala principal, siete puertas y diez ventanas, y \textbf{LABERINTO}.
+
+\begin{table}[H]
+\centering
+\caption{Resultados reportados en el proyecto de referencia \cite{aldas2022}.}
+\label{tab:refres}
+\begin{tabularx}{\linewidth}{@{}l c c Y@{}}
+\toprule
+\textbf{Escenario} & \textbf{Mapeo} & \textbf{Navegación (3 pruebas)} & \textbf{Resultado} \\
+\midrule
+HOUSE     & 240 s & 60 s, 85 s, 65 s    & 3 de 3 destinos alcanzados \\
+LABERINTO & 360 s & 100 s, 220 s, 155 s & 3 de 3 destinos alcanzados \\
+\bottomrule
+\end{tabularx}
+\par\smallskip
+{\small En cada escenario, dos destinos estaban dentro del mapa y uno fuera de él. Los tiempos dependen del equipo (portátil con GPU dedicada) y de la habilidad de quien teleopera el UAV.}
+\end{table}
+
+El proyecto de referencia deja tres observaciones útiles para nuestra implementación: (i) el mapa quedó incompleto cuando la altura de vuelo superó la de las paredes y puertas, y hubo que repetir el mapeo; (ii) el control del UAV por teclado resultó difícil y se recomienda usar un mando; y (iii) se eligió ROS Kinetic por la disponibilidad de los modelos y paquetes de los robots, lo que impide reutilizarlo tal cual en una instalación actual.
+
+% ======================= 3 =======================
+\section{Objetivos y alcance}\label{sec:obj}
+\textbf{Objetivo general.} Implementar y validar en simulación un sistema multi-agente heterogéneo en el que un UAV construya el mapa 2D de un escenario desconocido mediante SLAM y un TurtleBot3 navegue de forma autónoma sobre ese mapa, usando ROS~2 Jazzy y Gazebo Sim.
+
+\textbf{Objetivos específicos.}
+\begin{enumerate}
+  \item Adaptar el entorno y los paquetes del proyecto de referencia (ROS~1 Kinetic) a ROS~2 Jazzy y Gazebo Sim, documentando las equivalencias.
+  \item Construir los escenarios HOUSE y LABERINTO y los modelos del UAV con LiDAR 2D y del TurtleBot3.
+  \item Implementar la tarea de SLAM con el UAV y la de navegación autónoma del TurtleBot3 sobre el mapa obtenido.
+  \item Integrar cada tarea en un archivo de lanzamiento y evaluarlas con pruebas comparables a las del proyecto de referencia.
+\end{enumerate}
+
+\textbf{Alcance.} El trabajo es solo de simulación. El UAV se teleopera manualmente durante el mapeo, y la cooperación entre los dos agentes se da a través del mapa compartido, como en el proyecto de referencia. La exploración autónoma del UAV y la coordinación en tiempo real quedan fuera del alcance mínimo y se consideran posibles extensiones.
+
+% ======================= 4 =======================
+\section{Entorno de implementación y adaptaciones}\label{sec:entorno}
+Nuestro entorno es una máquina virtual (VirtualBox) con Ubuntu 24.04 y renderizado gráfico por software, mientras que el proyecto de referencia se ejecutó en un portátil con GPU dedicada (Intel i7-8750H, 16 GB de RAM, NVIDIA GTX 1050 Ti). La tabla~\ref{tab:equiv} resume qué cambia al pasar de ROS Kinetic a ROS~2 Jazzy.
+
+\begin{table}[H]
+\centering
+\caption{Equivalencias entre el proyecto de referencia y la implementación propuesta.}
+\label{tab:equiv}
+\small
+\begin{tabularx}{\linewidth}{@{}l Y Y@{}}
+\toprule
+\textbf{Aspecto} & \textbf{Proyecto de referencia} & \textbf{Implementación propuesta} \\
+\midrule
+Sistema y ROS & Ubuntu 16.04, ROS Kinetic (ROS 1) & Ubuntu 24.04 (VM), ROS 2 Jazzy \\
+Simulador & Gazebo clásico; mundos con Building Editor & Gazebo Sim (\pkg{gz sim}); mundos en SDF \\
+Enlace con ROS & \pkg{gazebo_ros_pkgs} & \pkg{ros_gz_bridge} \\
+UAV & \pkg{hector_quadrotor} con LiDAR Hokuyo UTM-30LX & Cuadricóptero de Gazebo Sim con LiDAR 2D (por definir) \\
+SLAM & \pkg{hector_mapping} y \pkg{hector_geotiff} & \pkg{slam_toolbox} (por evaluar) \\
+Guardado del mapa & \pkg{map_server} & \pkg{nav2_map_server} \\
+Localización & \pkg{amcl} & \pkg{nav2_amcl} \\
+Navegación & \pkg{move_base} (planificador global y DWA) & Nav2 (planificador, controlador y árbol de comportamiento) \\
+Robot terrestre & TurtleBot3 Burger & TurtleBot3 Waffle \\
+Lanzamiento & Archivos \pkg{.launch} (XML) & Archivos de lanzamiento en Python (\pkg{ros2 launch}) \\
+Equipo & Portátil con GPU dedicada & VM con renderizado por software \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Una diferencia técnica importante es que \pkg{hector_mapping} funcionaba solo con el LiDAR, mientras que en la nueva plataforma el SLAM del UAV necesitará una fuente de odometría o de transformaciones TF. Se resolverá en la fase~3 del plan.
+
+% ======================= 5 =======================
+\section{Arquitectura propuesta}\label{sec:arq}
+La figura~\ref{fig:arq} muestra el flujo de datos previsto. En la tarea~1, el LiDAR del UAV publica \pkg{/scan}; \pkg{slam_toolbox} construye el mapa en \pkg{/map} y \pkg{nav2_map_server} lo guarda como archivos \pkg{.yaml} y \pkg{.pgm}. En la tarea~2, ese mapa se carga en Nav2, \pkg{nav2_amcl} localiza al TurtleBot3 y el controlador envía las velocidades por \pkg{/cmd_vel}.
+
+\begin{figure}[H]
+\centering
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}[
+  box/.style={draw, rounded corners=2pt, align=center, minimum width=27mm, minimum height=11mm, font=\footnotesize, inner sep=3pt},
+  file/.style={box, fill=black!8},
+  agent/.style={box, fill=black!20, thick},
+  arr/.style={-{Stealth[length=2.2mm]}, thick},
+  lab/.style={font=\scriptsize, midway, above, inner sep=1.5pt},
+  sec/.style={font=\scriptsize\bfseries, anchor=south west, inner sep=1pt}
+]
+% Tarea 1: mapeo (izquierda a derecha)
+\node[agent] (uav) {UAV (cuadricóptero)\\+ LiDAR 2D};
+\node[box, right=14mm of uav] (slam) {SLAM\\\pkg{slam_toolbox}};
+\node[box, right=14mm of slam] (saver) {Guardado de mapa\\\pkg{nav2_map_server}};
+\node[file, right=14mm of saver] (mapa) {Mapa 2D\\\pkg{.yaml} + \pkg{.pgm}};
+% Tarea 2: navegación (derecha a izquierda)
+\node[box, below=12mm of mapa] (amcl) {\pkg{map_server}\\+ \pkg{amcl}};
+\node[box, left=14mm of amcl] (nav) {Nav2\\planificador + controlador};
+\node[agent, left=14mm of nav] (ugv) {TurtleBot3\\Waffle};
+% títulos de tarea
+\node[sec] at ([yshift=1.5mm]uav.north west) {Tarea 1: mapeo (UAV)};
+\node[sec] at ([yshift=1.5mm]ugv.north west) {Tarea 2: navegación (UGV)};
+% flechas
+\draw[arr] (uav) -- node[lab]{\pkg{/scan}} (slam);
+\draw[arr] (slam) -- node[lab]{\pkg{/map}} (saver);
+\draw[arr] (saver) -- (mapa);
+\draw[arr] (mapa) -- node[right, font=\scriptsize]{carga} (amcl);
+\draw[arr] (amcl) -- node[lab]{pose} (nav);
+\draw[arr] (nav) -- node[lab]{\pkg{/cmd_vel}} (ugv);
+\end{tikzpicture}}
+\caption{Arquitectura propuesta. Ambas tareas corren sobre Gazebo Sim (mundo HOUSE o LABERINTO) conectado a ROS~2 con \pkg{ros_gz_bridge}, con visualización en RViz2.}
+\label{fig:arq}
+\end{figure}
+
+% ======================= 6 =======================
+\section{Estado de avance}\label{sec:avance}
+El trabajo se organizó en ocho fases, que siguen el orden de la metodología del proyecto de referencia. La tabla~\ref{tab:estado} muestra el estado a la fecha de este informe.
+
+\begin{table}[H]
+\centering
+\caption{Estado de las fases del proyecto.}
+\label{tab:estado}
+\begin{tabularx}{\linewidth}{@{}l Y c@{}}
+\toprule
+\textbf{Fase} & \textbf{Descripción} & \textbf{Estado} \\
+\midrule
+F0 & Estudio del proyecto de referencia y definición del alcance & \stDone \\
+F1 & Entorno base: ROS 2 Jazzy, Gazebo Sim, TurtleBot3 y Nav2 operativos & \stDone \\
+F2 & Escenarios HOUSE y LABERINTO en Gazebo Sim & \stNext \\
+F3 & UAV con LiDAR 2D, teleoperación y enlace con ROS 2 & \stPend \\
+F4 & SLAM con el UAV y guardado de mapas & \stPend \\
+F5 & Navegación autónoma del TurtleBot3 sobre los mapas del UAV & \stPend \\
+F6 & Integración en dos lanzadores y pruebas & \stPend \\
+F7 & Documentación final y videos de demostración & \stPend \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Entorno base validado}
+La fase F1 se verificó con la práctica de laboratorio del Capítulo~5 \cite{lab5}, realizada en la misma máquina virtual. De esa práctica se tienen los siguientes resultados, que sirven de base para este proyecto:
+\begin{itemize}
+  \item Gazebo Sim lanza un mundo con un único TurtleBot3 Waffle (figura~\ref{fig:gz}).
+  \item Nav2 planificó y ejecutó la navegación hasta la meta: el panel de RViz2 reporta el estado \textit{reached}, 13 s de recorrido, 0,02 m de distancia restante y ninguna recuperación en esa ejecución (figura~\ref{fig:nv}).
+  \item En esta instalación, \pkg{/cmd_vel} usa el tipo \pkg{geometry_msgs/msg/TwistStamped} y \pkg{/scan} usa \pkg{sensor_msgs/msg/LaserScan}.
+  \item El factor de tiempo real que muestra Gazebo Sim en esas capturas varió entre aproximadamente 10 \% y 73 \%, lo que anticipa que el rendimiento será una limitación (sección~\ref{sec:riesgos}).
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\begin{minipage}[t]{0.485\linewidth}
+  \centering
+  \includegraphics[width=\linewidth]{figs/fig_gazebo.png}
+  \caption{TurtleBot3 Waffle en Gazebo Sim.}\label{fig:gz}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.485\linewidth}
+  \centering
+  \includegraphics[width=\linewidth]{figs/fig_nav2.png}
+  \caption{Nav2 en RViz2 con la meta alcanzada.}\label{fig:nv}
+\end{minipage}
+\end{figure}
+
+% ======================= 7 =======================
+\section{Plan de trabajo y cronograma}\label{sec:plan}
+Las semanas se cuentan a partir de la presentación de este informe y el cronograma debe ajustarse al calendario del curso. Se incluyen las fases pendientes y el entregable de cada una.
+
+\begin{table}[H]
+\centering
+\caption{Cronograma propuesto.}
+\label{tab:crono}
+\small
+\begin{tabular}{@{}l p{5.5cm} *{6}{>{\centering\arraybackslash}p{0.72cm}}@{}}
+\toprule
+\textbf{Fase} & \textbf{Entregable} & \textbf{S1} & \textbf{S2} & \textbf{S3} & \textbf{S4} & \textbf{S5} & \textbf{S6} \\
+\midrule
+F2 & Dos mundos SDF que cargan en Gazebo Sim con el TurtleBot3 & \gc & & & & & \\
+F3 & UAV con LiDAR 2D que vuela por teleoperación y publica \pkg{/scan} & \gc & \gc & & & & \\
+F4 & Mapas 2D de HOUSE y LABERINTO guardados en disco & & \gc & \gc & & & \\
+F5 & Navegación del TurtleBot3 sobre los mapas del UAV & & & \gc & \gc & & \\
+F6 & Dos lanzadores y tablas de pruebas & & & & \gc & \gc & \\
+F7 & Informe final y videos de demostración & & & & & \gc & \gc \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% ======================= 8 =======================
+\section{Criterios de validación}\label{sec:criterios}
+Se usarán los mismos indicadores del proyecto de referencia (tabla~\ref{tab:refres}) para poder comparar resultados, teniendo en cuenta que el equipo es distinto:
+\begin{itemize}
+  \item \textbf{Mapa:} el mapa 2D reproduce el plano del escenario (paredes y puertas) con detalle suficiente para navegar. Si quedan zonas sin cubrir, se repite el mapeo.
+  \item \textbf{Tiempo de mapeo:} se registra por escenario (referencia: 240 s en HOUSE y 360 s en LABERINTO).
+  \item \textbf{Navegación:} tres pruebas por escenario, dos con destino dentro del mapa y una fuera de él. Se registran coordenadas de inicio y de destino, tiempo y resultado.
+  \item \textbf{Integración:} dos archivos de lanzamiento, uno por tarea, que arrancan la simulación y la visualización con un solo comando.
+\end{itemize}
+
+% ======================= 9 =======================
+\section{Riesgos y mitigación}\label{sec:riesgos}
+\begin{table}[H]
+\centering
+\caption{Riesgos identificados.}
+\label{tab:riesgos}
+\small
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{5.6cm} Y@{}}
+\toprule
+\textbf{Riesgo} & \textbf{Mitigación} \\
+\midrule
+Bajo rendimiento de la simulación en la VM (10 \% a 73 \% de tiempo real en las capturas) & Mundos con pocos modelos, sensores con frecuencia moderada, simulación sin interfaz gráfica con RViz2 para visualizar; evaluar una ejecución fuera de la VM si persiste. \\
+El stack original (ROS 1 Kinetic) no se puede usar tal cual en ROS 2 Jazzy & Usar los equivalentes de la tabla~\ref{tab:equiv} y validar cada paquete por separado antes de integrarlo. \\
+El SLAM del UAV necesita odometría o TF & Publicar la odometría desde el simulador y verificar el árbol TF antes de mapear (fase F3). \\
+Mapa incompleto por la altura de vuelo, observado en \cite{aldas2022} & Mantener el UAV a altura constante dentro del plano del LiDAR y repetir el mapeo si falta cobertura. \\
+Teleoperación del UAV difícil con teclado & Limitar velocidades y considerar un mando, como recomienda \cite{aldas2022}. \\
+Cambios de interfaz entre ROS 1 y ROS 2 (por ejemplo, \pkg{TwistStamped} en \pkg{/cmd_vel}) & Revisar los tipos de mensaje con \pkg{ros2 topic info} antes de escribir nodos o configurar puentes. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+% ======================= 10 =======================
+\section{Próximos pasos}
+\begin{enumerate}
+  \item Escribir los mundos HOUSE y LABERINTO en SDF y comprobar que cargan en Gazebo Sim junto con el TurtleBot3.
+  \item Elegir el modelo de cuadricóptero, agregarle un LiDAR 2D y verificar \pkg{/scan}, la odometría y los comandos de velocidad a través de \pkg{ros_gz_bridge}.
+  \item Teleoperar el UAV y generar el primer mapa con \pkg{slam_toolbox} en HOUSE.
+  \item Cargar ese mapa en Nav2 y repetir las pruebas de navegación del TurtleBot3.
+  \item Empaquetar las dos tareas en archivos de lanzamiento.
+\end{enumerate}
+
+El entorno base ya permite simular y navegar con el TurtleBot3, de modo que el trabajo restante se concentra en el UAV, el SLAM y la integración. El principal riesgo es el rendimiento de la simulación en la máquina virtual.
+
+% ======================= Referencias =======================
+\begin{thebibliography}{9}
+\bibitem{aldas2022} E.~J. Aldás López, ``Estudio, control e implementación de sistemas robóticos avanzados: control cooperativo de un sistema multi-agente para la resolución de tareas complementarias,'' Trabajo de integración curricular, Facultad de Ingeniería Eléctrica y Electrónica, Escuela Politécnica Nacional, Quito, ago. 2022. Director: P.~J. Cruz Dávalos.
+\bibitem{lab5} D.~S. Escruceria Rosero y J.~R. Chapid Romero, ``Informe de laboratorio: Capítulo 5. Navegación de robots móviles: de lo reactivo a ROS2 Nav2,'' Universidad Nacional de Colombia, Sede Manizales, 29 de octubre de 2026 (documento interno).
+\bibitem{nav2} Open Navigation, ``Nav2 documentation.'' \url{https://docs.nav2.org}
+\bibitem{slamtb} S.~Macenski e I.~Jambrecic, ``SLAM Toolbox: SLAM for the dynamic world,'' \textit{Journal of Open Source Software}, vol.~6, n.º~61, 2021.
+\bibitem{gz} Open Robotics, ``Gazebo Sim documentation.'' \url{https://gazebosim.org/docs}
+\bibitem{tb3} ROBOTIS, ``TurtleBot3 e-Manual.'' \url{https://emanual.robotis.com/docs/en/platform/turtlebot3/}
+\end{thebibliography}
+
+\end{document}

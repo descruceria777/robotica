@@ -1,0 +1,643 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[english]{babel}
+\addto\captionsenglish{\renewcommand{\figurename}{Figura}\renewcommand{\tablename}{Tabla}\renewcommand{\contentsname}{Contenido}\renewcommand{\refname}{Referencias}}
+\usepackage[margin=2.4cm]{geometry}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{tabularx}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\usepackage{longtable}
+\usepackage{xcolor}
+\usepackage{float}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{listings}
+\usepackage{enumitem}
+\usepackage{fancyhdr}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,shapes.geometric,fit,calc}
+\usepackage[colorlinks=true,linkcolor=blue!50!black,urlcolor=blue!50!black,citecolor=blue!50!black]{hyperref}
+
+\definecolor{codebg}{RGB}{245,245,245}
+\definecolor{cmt}{RGB}{90,110,90}
+\definecolor{kw}{RGB}{30,60,150}
+
+\lstset{
+  basicstyle=\ttfamily\scriptsize,
+  backgroundcolor=\color{codebg},
+  frame=single,
+  rulecolor=\color{black!25},
+  breaklines=true,
+  breakatwhitespace=false,
+  columns=fullflexible,
+  keepspaces=true,
+  showstringspaces=false,
+  commentstyle=\color{cmt},
+  keywordstyle=\color{kw},
+  numbers=none,
+  aboveskip=6pt,
+  belowskip=4pt,
+  xleftmargin=2pt,
+  xrightmargin=2pt
+}
+\lstdefinelanguage{yamlx}{morekeywords={true,false},sensitive=true,morecomment=[l]{\#}}
+\renewcommand{\lstlistingname}{Código}
+\captionsetup{font=small,labelfont=bf,skip=4pt}
+\captionsetup[lstlisting]{singlelinecheck=false,justification=raggedright}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{5pt}
+\renewcommand{\arraystretch}{1.15}
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small Informe 3 --- Sistema UAV--UGV para asistencia tras un sismo}
+\fancyhead[R]{\small ROS 2 Jazzy $\cdot$ Gazebo Sim}
+\fancyfoot[C]{\small\thepage}
+\renewcommand{\headrulewidth}{0.3pt}
+
+\newcommand{\ros}[1]{\texttt{#1}}
+\newcommand{\todo}[1]{\textcolor{red!60!black}{\textit{[#1]}}}
+
+\begin{document}
+
+%% ---------------------------------------------------------------- PORTADA
+\begin{titlepage}
+\centering
+\vspace*{1.2cm}
+{\Large\bfseries UNIVERSIDAD NACIONAL DE COLOMBIA}\\[3pt]
+{\large Sede Manizales}\\[1.6cm]
+{\Huge\bfseries Informe 3}\\[0.8cm]
+{\LARGE\bfseries Sistema cooperativo UAV--UGV para la asistencia a personas atrapadas tras un sismo}\\[0.7cm]
+{\large Mapeo con un UAV y navegación autónoma de un robot terrestre en los escenarios LABERINTO y CASA (HOUSE), en ROS~2 Jazzy y Gazebo Sim}\\[1.8cm]
+{\large\bfseries Integrantes}\\[4pt]
+Daniel Santiago Escruceria Rosero\\
+Jailer Ramiro Chapid Romero\\[1.2cm]
+{\large Asignatura: Robótica}\\
+{\large Docente: Jaime Enrique Arango Castro}\\[1.5cm]
+1 de diciembre de 2026
+\vfill
+\end{titlepage}
+
+%% ---------------------------------------------------------------- RESUMEN
+\section*{Resumen}
+\addcontentsline{toc}{section}{Resumen}
+Tras un sismo, las estructuras dañadas pueden colapsar sin aviso y entrar en ellas es peligroso para los equipos de rescate. Este proyecto plantea que un vehículo aéreo no tripulado (UAV) recorra la estructura, construya un mapa de ella y ayude a localizar personas atrapadas con vida; con ese mapa, un robot terrestre (UGV) llevaría suministros hasta cada persona para sostener su supervivencia mientras llega el rescate.
+
+En este informe se documenta la parte del sistema que ya funciona en simulación, tomada del trabajo de referencia de Aldás López (EPN, 2022) y adaptada a ROS~2 Jazzy y Gazebo Sim: (i) el mapeo bidimensional con un UAV simulado y \emph{slam\_toolbox}, y (ii) la navegación autónoma de un TurtleBot3 sobre el mapa generado, con Nav2. Se reprodujeron los dos escenarios de la referencia: el \textbf{laberinto} y la \textbf{casa}. En el laberinto el UAV mapeó de forma automática, sin teleoperación, en 289~s de simulación y 144,1~m de recorrido (la referencia, volando a mano, reporta 360~s); el mapa guardado reproduce el plano. En la casa se preparó el escenario de seis habitaciones y una ruta automática, probada primero en una simulación 2D.
+
+La detección de personas, el manejo de suministros y el terreno con escombros \textbf{no} están implementados: se presentan como la visión del proyecto y se indican los pasos que faltan. Se incluyen tres videos de evidencia, los mapas generados, el código esencial con su explicación y un glosario.
+
+\tableofcontents
+\newpage
+
+%% ---------------------------------------------------------------- 1
+\section{Contexto y objetivo}
+\subsection{Problema}
+Después de un terremoto, los primeros minutos y horas son decisivos para quienes quedan atrapados. Las edificaciones afectadas tienen paredes agrietadas, pisos inestables y accesos bloqueados; ingresar a ellas pone en riesgo a los rescatistas. Además, los espacios interiores son difíciles de reconocer desde fuera: no se sabe qué habitaciones siguen conectadas ni dónde hay obstáculos.
+
+\subsection{Idea del sistema}
+La propuesta es un sistema cooperativo de dos robots que se complementan:
+\begin{enumerate}[leftmargin=1.4cm]
+  \item \textbf{Reconocimiento con un UAV.} Un dron, equipado con un sensor LiDAR, recorre la estructura sin exponer a personas y construye un mapa de las zonas libres, las paredes y los obstáculos. Con una cámara, en una etapa futura, buscaría personas con vida.
+  \item \textbf{Mapa de estructuras en riesgo.} El mapa permite identificar qué zonas son accesibles y cuáles están bloqueadas o dañadas, para que el personal de rescate decida dónde actuar.
+  \item \textbf{Entrega de suministros con un UGV.} Un robot terrestre usa ese mapa para navegar solo hasta la persona localizada y llevarle agua, alimento, medicinas o un equipo de comunicación, garantizando su supervivencia hasta que se logre el rescate.
+\end{enumerate}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[node distance=0.55cm and 0.75cm,
+  box/.style={rectangle,rounded corners=3pt,draw=black!60,fill=blue!6,minimum width=2.9cm,minimum height=1.35cm,align=center,font=\footnotesize},
+  done/.style={fill=green!14},
+  todo/.style={fill=orange!14},
+  arr/.style={-{Stealth[length=2.4mm]},thick,black!65}]
+  \node[box,done] (a) {1. Exploración\\con UAV (SLAM)};
+  \node[box,done,right=of a] (b) {2. Mapa 2D\\de la estructura};
+  \node[box,todo,right=of b] (c) {3. Personas y\\obstáculos\\detectados};
+  \node[box,done,below=0.9cm of c] (d) {4. Ruta segura\\del UGV (Nav2)};
+  \node[box,todo,left=of d] (e) {5. Entrega de\\suministros};
+  \node[box,todo,left=of e] (f) {6. Rescate\\(personal y maquinaria)};
+  \draw[arr] (a)--(b); \draw[arr] (b)--(c); \draw[arr] (c)--(d); \draw[arr] (d)--(e); \draw[arr] (e)--(f);
+\end{tikzpicture}
+\caption{Concepto de operación del sistema. En verde, lo que se implementó y se muestra en este informe (mapeo con UAV y navegación del UGV sobre el mapa); en naranja, lo que queda como trabajo futuro.}
+\label{fig:concepto}
+\end{figure}
+
+\subsection{Objetivos}
+\textbf{General.} Reproducir en simulación el sistema cooperativo UAV--UGV de la referencia, como base del sistema de asistencia posterior a un sismo descrito arriba.
+
+\textbf{Específicos.}
+\begin{itemize}[leftmargin=1.4cm]
+  \item Mapear con un UAV simulado dos escenarios (laberinto y casa) mediante SLAM y guardar el mapa.
+  \item Hacer que un TurtleBot3 navegue de forma autónoma sobre el mapa guardado hacia destinos indicados en RViz.
+  \item Documentar el procedimiento, el código y las evidencias (capturas, mapas, videos).
+  \item Plantear qué falta para llegar a la aplicación de rescate.
+\end{itemize}
+
+\subsection{Alcance real de este informe}
+\begin{table}[H]
+\centering
+\caption{Qué se hizo y qué no.}
+\label{tab:alcance}
+\begin{tabularx}{\textwidth}{@{}lXX@{}}
+\toprule
+\textbf{Capacidad} & \textbf{Implementado (simulación)} & \textbf{No implementado} \\
+\midrule
+Reconocimiento & UAV simplificado con LiDAR 2D; mapeo automático del laberinto; ruta automática de la casa & Cuadricóptero con dinámica real; exploración a ciegas; varios drones \\
+Mapa & Mapa 2D de ocupación (\texttt{.pgm}/\texttt{.yaml}) & Mapa 3D; escombros irregulares; zonas dañadas \\
+Personas & --- & Detección con cámara (visible o térmica) y su posición en el mapa \\
+Robot terrestre & TurtleBot3 que se localiza (AMCL) y navega (Nav2) sobre el mapa del UAV & Terreno con escombros; entrega física de suministros \\
+\bottomrule
+\end{tabularx}
+\end{table}
+No se afirma desempeño en un escenario real: las condiciones reales (polvo, humo, poca luz, espacios estrechos, comunicaciones débiles) no están modeladas, y las decisiones sobre enviar un robot o remover escombros, que pueden afectar la estabilidad de la estructura, corresponden al personal de rescate.
+
+%% ---------------------------------------------------------------- 2
+\section{Proyecto de referencia y adaptación}
+El trabajo de Aldás López, dirigido por P.~J. Cruz Dávalos en la Escuela Politécnica Nacional \cite{aldas2022}, simula en ROS (Kinetic) y Gazebo un sistema de dos robots con dos tareas complementarias: el \textbf{SLAM}\footnote{\emph{Simultaneous Localization and Mapping}: construir un mapa del entorno mientras se estima la posición del robot dentro de él.} a cargo de un cuadricóptero teleoperado con teclado, y la \textbf{navegación autónoma} de un TurtleBot3 que carga el mapa, se localiza con AMCL y navega con \emph{move\_base}. La cooperación es secuencial: el mapa de la tarea 1 es la entrada de la tarea 2. Se prueba en dos escenarios creados en Gazebo: HOUSE (casa de una planta, seis habitaciones alrededor de un lobby, siete puertas y diez ventanas) y LABERINTO.
+
+Como ese entorno (ROS Kinetic, Ubuntu 16.04) no se puede usar en el equipo, se adaptó a ROS~2 Jazzy sobre Ubuntu 24.04 en una máquina virtual con render por software (\texttt{LIBGL\_ALWAYS\_SOFTWARE=1}):
+
+\begin{table}[H]
+\centering
+\caption{Equivalencias entre la referencia y esta implementación.}
+\label{tab:equiv}
+\begin{tabularx}{\textwidth}{@{}XXX@{}}
+\toprule
+\textbf{Referencia (ROS Kinetic)} & \textbf{Esta implementación (ROS 2 Jazzy)} & \textbf{Comentario} \\
+\midrule
+Gazebo clásico, mundos \texttt{.world} & Gazebo Sim (Harmonic), mundos \texttt{.sdf} generados por script & Paredes tomadas de los mapas de la tesis \\
+\texttt{hector\_quadrotor} & UAV simplificado (cuerpo rígido con LiDAR) & Sin dinámica de hélices; se mueve por comandos de velocidad \\
+\texttt{hector\_mapping} & \texttt{slam\_toolbox} (\texttt{online\_async}) & Con la odometría exacta del simulador \\
+Teleoperación con \texttt{teleop\_twist\_keyboard} & Teleoperación y, además, ruta automática & Se agregó el mapeo sin intervención \\
+\texttt{map\_server} + AMCL + \texttt{move\_base} & \texttt{nav2\_map\_server} + AMCL + Nav2 & Nav2 reemplaza a \texttt{move\_base} \\
+\texttt{roslaunch}, \texttt{rosnode list} & \texttt{ros2 launch}, \texttt{ros2 node list} & Mismos conceptos \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+%% ---------------------------------------------------------------- 3
+\section{Arquitectura}
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[node distance=0.5cm and 0.7cm,
+  n/.style={rectangle,rounded corners=3pt,draw=black!60,fill=gray!8,minimum height=1.0cm,align=center,font=\scriptsize},
+  s/.style={fill=blue!8},
+  g/.style={fill=green!12},
+  arr/.style={-{Stealth[length=2.2mm]},thick,black!65},
+  lab/.style={font=\tiny,midway,fill=white,inner sep=1pt}]
+  \node[n,g] (gz) {Gazebo Sim\\(mundo + robot)};
+  \node[n,right=1.3cm of gz] (br) {ros\_gz\_bridge};
+  \node[n,s,right=1.3cm of br] (sl) {slam\_toolbox};
+  \node[n,right=1.3cm of sl] (mp) {Mapa\\\texttt{.pgm/.yaml}};
+  \draw[arr] (gz)--(br) node[lab,above=2pt]{};
+  \draw[arr] (br)--(sl) node[lab,above=2pt]{};
+  \draw[arr] (sl)--(mp);
+  \node[n,below=1.1cm of gz,g] (tb) {TurtleBot3\\en Gazebo};
+  \node[n,right=1.3cm of tb] (br2) {ros\_gz\_bridge};
+  \node[n,s,right=1.3cm of br2] (nv) {AMCL +\\Nav2};
+  \node[n,right=1.3cm of nv] (rv) {RViz2\\(meta)};
+  \draw[arr] (tb)--(br2); \draw[arr] (br2)--(nv); \draw[arr] (rv)--(nv);
+  \draw[arr] (mp) -- ++(0,-1.05) -| (nv);
+  \node[font=\scriptsize,above=0.05cm of gz,xshift=0.3cm,anchor=south west] {\textbf{Tarea 1: SLAM con el UAV}};
+  \node[font=\scriptsize,above=0.05cm of tb,xshift=0.3cm,anchor=south west] {\textbf{Tarea 2: navegación con el UGV}};
+\end{tikzpicture}
+\caption{Arquitectura de las dos tareas. El mapa que produce \emph{slam\_toolbox} se guarda en disco y es la entrada del servidor de mapas de la navegación.}
+\label{fig:arq}
+\end{figure}
+
+\textbf{Tarea 1 (SLAM).} El UAV publica un barrido LiDAR (\texttt{/uav/scan}) y su odometría (\texttt{/model/uav/odometry}); \emph{ros\_gz\_bridge} los traslada de Gazebo a ROS~2. El árbol de transformadas\footnote{\emph{TF}: sistema de ROS que mantiene las relaciones de posición entre los marcos de referencia del robot (por ejemplo, del mapa al cuerpo del UAV y de este al sensor).} es \texttt{uav\_map} $\rightarrow$ \texttt{uav\_odom} $\rightarrow$ \texttt{uav\_base} $\rightarrow$ \texttt{uav\_lidar}. \emph{slam\_toolbox} fusiona los barridos y publica el mapa en \texttt{/map}.
+
+\textbf{Tarea 2 (navegación).} El TurtleBot3 \emph{burger} se coloca en el mismo escenario. \texttt{map\_server} entrega el mapa guardado, AMCL\footnote{\emph{Adaptive Monte Carlo Localization}: estima la posición del robot sobre un mapa conocido comparando el barrido LiDAR con las paredes del mapa mediante partículas.} estima la pose y Nav2 planifica y ejecuta la ruta hasta la meta dada en RViz.
+
+%% ---------------------------------------------------------------- 4
+\section{Escenarios}
+Los escenarios se construyeron a partir de los mapas que muestra la referencia, para que sean equivalentes. En ambos, el UAV y el TurtleBot3 aparecen en $(0,\,-6)$, como en los anexos de la tesis.
+
+\textbf{LABERINTO.} Cuadrado de 15~m de lado, con 27 segmentos de pared extraídos de la Fig.~3.5 de la referencia (paredes de 0,2~m de espesor y 1,5~m de altura), una salida arriba y una entrada abajo. La figura~\ref{fig:rutalab} muestra el plano generado.
+
+\textbf{CASA (HOUSE).} Casa de unos 13,6~m $\times$ 13,5~m con seis habitaciones alrededor de un lobby, 35 tramos de pared y puertas de aproximadamente 1~m, extraída de la Fig.~3.2(b) de la referencia. La escala se calibró con las coordenadas de la Tabla~3.2 de la tesis, por lo que es aproximada. No se modelaron ventanas, árboles, vehículos, personas ni muebles: no cambian el mapa 2D salvo por algunos puntos de mobiliario.
+
+\begin{figure}[H]
+\centering
+\begin{subfigure}[b]{0.48\textwidth}
+  \includegraphics[width=\textwidth]{fig/ruta_lab.png}
+  \caption{LABERINTO: plano y recorrido simulado.}\label{fig:rutalab}
+\end{subfigure}\hfill
+\begin{subfigure}[b]{0.48\textwidth}
+  \includegraphics[width=\textwidth]{fig/ruta_house.png}
+  \caption{CASA: plano y recorrido simulado.}\label{fig:rutahouse}
+\end{subfigure}
+\caption{Planos de los dos escenarios generados y trayectoria del UAV en la prueba previa 2D (sección~\ref{sec:auto}). El punto verde es el inicio $(0,-6)$.}
+\end{figure}
+
+\subsection*{Generación del mundo}
+Cada escenario se genera con un script de Python que convierte los segmentos de pared (en píxeles del mapa de la tesis) a metros y escribe un archivo SDF con una caja por tramo.
+
+\begin{lstlisting}[language=Python,caption={Conversión de píxeles a metros y construcción de las paredes (\texttt{gen\_lab.py}). El factor \texttt{S} es píxeles por metro; \texttt{X0, Y0} es el píxel que corresponde a (0, $-$6). Los tramos horizontales se alargan en el espesor \texttt{T} para cerrar las esquinas.}]
+S = 580.0 / 15.0          # px por metro (el laberinto mide 15 m)
+X0, Y0 = 312.0, 490.0     # pixel que corresponde a (0, -6)
+T, H = 0.2, 1.5           # espesor y altura de pared [m]
+
+def to_m(px, py):
+    return (px - X0) / S, -6.0 - (py - Y0) / S
+
+def walls():
+    out = []
+    for x0, y0, x1, y1 in SEGS:
+        ax, ay = to_m(x0, y0); bx, by = to_m(x1, y1)
+        cx, cy = (ax + bx) / 2, (ay + by) / 2
+        if abs(by - ay) < 1e-6:          # horizontal
+            sx, sy = abs(bx - ax) + T, T
+        else:                            # vertical
+            sx, sy = T, abs(by - ay) + T
+        out.append((cx, cy, sx, sy))
+    return out
+\end{lstlisting}
+
+%% ---------------------------------------------------------------- 5
+\section{Implementación}
+\subsection{El UAV simplificado}
+El cuadricóptero de la referencia se reemplazó por un cuerpo rígido sin gravedad que se mueve con comandos de velocidad. Lleva un LiDAR de 360 muestras a 10~Hz con alcance de 0,2 a 15~m. La odometría se toma directamente de la pose real que da el simulador, de modo que el SLAM no acumula deriva de odometría.
+
+\begin{lstlisting}[language=XML,caption={Fragmento del modelo del UAV (\texttt{uav\_model.sdf}): sensor LiDAR y plugins de movimiento y odometría de Gazebo Sim. \texttt{VelocityControl} recibe \texttt{/model/uav/cmd\_vel}; \texttt{OdometryPublisher} entrega la pose del cuerpo en el marco \texttt{uav\_odom}.}]
+<sensor name="lidar" type="gpu_lidar">
+  <pose>0 0 0.1 0 0 0</pose>
+  <topic>uav/scan</topic>
+  <update_rate>10</update_rate>
+  <lidar>
+    <scan><horizontal><samples>360</samples>
+      <min_angle>-3.14159</min_angle><max_angle>3.14159</max_angle></horizontal></scan>
+    <range><min>0.2</min><max>15.0</max></range>
+  </lidar>
+</sensor>
+<plugin filename="gz-sim-velocity-control-system" name="gz::sim::systems::VelocityControl"/>
+<plugin filename="gz-sim-odometry-publisher-system" name="gz::sim::systems::OdometryPublisher">
+  <odom_frame>uav_odom</odom_frame>
+  <robot_base_frame>uav_base</robot_base_frame>
+  <dimensions>3</dimensions>
+</plugin>
+\end{lstlisting}
+
+\subsection{Lanzamiento del SLAM (equivalente a MAIN\_SLAM2)}
+Un único archivo de lanzamiento levanta el simulador, aparece el UAV en $(0,-6,0{,}3)$ a los 8~s, conecta los tópicos y arranca \emph{slam\_toolbox} y RViz.
+
+\begin{lstlisting}[language=Python,caption={Núcleo de \texttt{main\_slam2.launch.py}. El \emph{bridge} traslada el LiDAR, la odometría y la pose de Gazebo a ROS 2 y la orden de velocidad en sentido contrario; la pose se reetiqueta como \texttt{/tf}. Para la casa se usa el mismo archivo cambiando \texttt{LAB\_WORLD} por \texttt{HOUSE\_WORLD}.}]
+gz = ExecuteProcess(cmd=['gz', 'sim', '-r', '-v2', world], output='screen')
+
+spawn = TimerAction(period=8.0, actions=[Node(
+    package='ros_gz_sim', executable='create',
+    arguments=['-world', 'LAB_WORLD', '-name', 'uav', '-file', uav,
+               '-x', '0.0', '-y', '-6.0', '-z', '0.3'])])
+
+bridge = Node(package='ros_gz_bridge', executable='parameter_bridge',
+    arguments=[
+        '/clock@rosgraph_msgs/msg/Clock[gz.msgs.Clock',
+        '/uav/scan@sensor_msgs/msg/LaserScan[gz.msgs.LaserScan',
+        '/model/uav/odometry@nav_msgs/msg/Odometry[gz.msgs.Odometry',
+        '/model/uav/pose@tf2_msgs/msg/TFMessage[gz.msgs.Pose_V',
+        '/model/uav/cmd_vel@geometry_msgs/msg/Twist]gz.msgs.Twist'],
+    remappings=[('/model/uav/pose', '/tf')])
+\end{lstlisting}
+
+\begin{lstlisting}[language=yamlx,caption={Parámetros de \emph{slam\_toolbox} (\texttt{slam\_lab.yaml}). Se agregaron al final \texttt{use\_scan\_matching: false} y \texttt{do\_loop\_closure: false}: como la odometría es exacta, se evita que el alineamiento de barridos deforme el mapa (ver sección~\ref{sec:problemas}).}]
+slam_toolbox:
+  ros__parameters:
+    use_sim_time: true
+    odom_frame: uav_odom
+    map_frame: uav_map
+    base_frame: uav_base
+    scan_topic: /uav/scan
+    mode: mapping
+    resolution: 0.05
+    max_laser_range: 15.0
+    minimum_travel_distance: 0.1
+    minimum_travel_heading: 0.1
+    map_update_interval: 1.0
+    use_scan_matching: false
+    do_loop_closure: false
+\end{lstlisting}
+
+\subsection{Mapeo automático}\label{sec:auto}
+La referencia mapea con el dron teleoperado desde el teclado. Un primer intento manual en el laberinto produjo un mapa torcido (sección~\ref{sec:lab}), así que se agregó un modo \textbf{automático}: el UAV sigue una ruta de cobertura y, al terminar, guarda el mapa solo.
+
+La ruta se calculó una sola vez sobre el plano del escenario: se tomó el espacio libre con una holgura mínima de 0,45~m a las paredes, se extrajo su eje central (esqueleto), se recorrió ese esqueleto en profundidad regresando al origen y se remuestreó cada 0,7~m. El seguidor avanza hacia el siguiente punto con una velocidad máxima de 0,5~m/s y, mientras tanto, el LiDAR vigila las cuatro direcciones cardinales: si una pared queda a menos de 0,6~m limita la velocidad hacia ella, y por debajo de 0,4~m aparta al UAV.
+
+\textbf{Aclaración honesta:} es una ruta \emph{planificada sobre el plano conocido}, no una exploración a ciegas. Sirve para obtener el mapa sin teleoperación y de forma repetible, pero no reemplaza a un algoritmo de exploración de fronteras, que sería lo necesario en un edificio desconocido.
+
+\begin{lstlisting}[language=Python,caption={Seguidor de ruta con seguridad por LiDAR (\texttt{uav\_auto\_slam.py}, método \texttt{update}). Devuelve la velocidad en el marco del mundo; \texttt{DIRS} son las cuatro direcciones cardinales, \texttt{SAFE} la distancia de frenado y \texttt{dist} la distancia mínima en un sector de $\pm 12^\circ$.}]
+v = VMAX if self.i < n - 1 else max(VMIN, min(VMAX, 0.8 * d))
+vx, vy = (tx - x) / max(d, 1e-6) * v, (ty - y) / max(d, 1e-6) * v
+wang = angles + yaw
+rc = fence_clip(x, y, wang, np.asarray(ranges, dtype=float))
+for k, (ux, uy) in enumerate(DIRS):
+    dk = self.dist(rc, wang, k)
+    vk = vx * ux + vy * uy             # componente hacia esa pared
+    if dk < SAFE and vk > 0:           # cerca y acercandose: limitar
+        allow = max(0.0, (dk - 0.35) * 1.5)
+        if vk > allow:
+            vx -= (vk - allow) * ux
+            vy -= (vk - allow) * uy
+    if dk < 0.4:                       # demasiado cerca: apartar
+        vx -= ux * (0.4 - dk) * 1.5
+        vy -= uy * (0.4 - dk) * 1.5
+\end{lstlisting}
+
+\begin{lstlisting}[language=Python,caption={Guardado automático del mapa: al terminar la ruta se espera 3~s a que SLAM integre los últimos barridos y se llama al servicio de \emph{slam\_toolbox}. El nombre del archivo se pasa con \texttt{-p map\_name:=HOUSE\_1} (por defecto \texttt{LAB\_1}).}]
+req = self.SaveMap.Request()
+req.name = String()
+req.name.data = os.path.join(self.maps_dir, self.map_name)   # sin extension
+self.cli.call_async(req).add_done_callback(lambda f: self.after_save(path))
+\end{lstlisting}
+
+\subsection{Navegación autónoma (equivalente a MAIN\_AUTO2)}
+El TurtleBot3 \emph{burger} aparece en $(0,-6)$ y Nav2 arranca 30~s después para que el robot ya exista. Como el mapa guardado conserva las coordenadas del mundo (su origen es \texttt{[-7.431, -6.892]} y el UAV partió de $(0,-6)$), la pose inicial del robot es $(0,-6)$ con orientación 0.
+
+\begin{lstlisting}[language=Python,caption={Núcleo de \texttt{main\_auto2.launch.py}. Se lanza con \texttt{ros2 launch \~{}/uav\_ws/launch/main\_auto2.launch.py map\_file:=\$HOME/uav\_ws/maps/LAB\_1.yaml}. \texttt{nav2\_lab.yaml} es una copia de los parámetros del TurtleBot3 con los ajustes de la sección~\ref{sec:problemas}.}]
+spawn = TimerAction(period=8.0, actions=[Node(
+    package='ros_gz_sim', executable='create',
+    arguments=['-world', 'LAB_WORLD', '-name', model, '-file', sdf,
+               '-x', '0.0', '-y', '-6.0', '-z', '0.01'])])
+
+nav = TimerAction(period=30.0, actions=[IncludeLaunchDescription(
+    PythonLaunchDescriptionSource(os.path.join(nav_pkg, 'launch', 'navigation2.launch.py')),
+    launch_arguments={'use_sim_time': 'true',
+                      'map': LaunchConfiguration('map_file'),
+                      'params_file': nav_params}.items())])
+\end{lstlisting}
+
+%% ---------------------------------------------------------------- 6
+\section{Resultados}
+
+\subsection{LABERINTO: mapeo con el UAV}\label{sec:lab}
+\textbf{Intento manual.} Con teleoperación, el mapa salió con paredes torcidas y desfasadas (figura~\ref{fig:deriva}). La causa fue el alineamiento de barridos y el cierre de bucles de \emph{slam\_toolbox}, que intentan corregir una odometría que en este caso ya era exacta. Se desactivaron y, además, se pasó al mapeo automático para que el resultado no dependiera del pulso del operador.
+
+\begin{figure}[H]
+\centering
+\begin{subfigure}[b]{0.49\textwidth}
+  \includegraphics[width=\textwidth]{fig/lab_manual_rviz.png}
+  \caption{Gazebo, RViz y terminal de teclado durante el mapeo manual.}
+\end{subfigure}\hfill
+\begin{subfigure}[b]{0.49\textwidth}
+  \includegraphics[width=\textwidth]{fig/lab_manual_deriva.png}
+  \caption{Mapa con deriva (trayectoria azul).}
+\end{subfigure}
+\caption{Mapeo manual del laberinto. A la derecha se aprecia la deformación del mapa que motivó los ajustes de SLAM y el mapeo automático.}
+\label{fig:deriva}
+\end{figure}
+
+\textbf{Mapeo automático.} El recorrido completó los 125 puntos de la ruta y guardó el mapa \texttt{LAB\_1}. La tabla~\ref{tab:tiempos} compara los tiempos con los de la referencia.
+
+\begin{table}[H]
+\centering
+\caption{Tiempos del SLAM en el laberinto (tiempo de simulación, salvo el guardado).}
+\label{tab:tiempos}
+\begin{tabular}{@{}lcc@{}}
+\toprule
+\textbf{Parámetro} & \textbf{Referencia (manual)} & \textbf{Este trabajo (automático)} \\
+\midrule
+Arranque & 3 s & \todo{no medido} \\
+Mapeo & 360 s & 289 s \\
+Recorrido & --- & 144,1 m \\
+Guardado del mapa 2D & Instantáneo & $\approx$ 6 s (tiempo real) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+El tiempo real fue de unos 400~s, porque el simulador corría a cerca del 70\,\% de la velocidad real en la máquina virtual. La referencia depende de la habilidad del operador; aquí el tiempo es reproducible, aunque la ruta se calculó con el plano conocido.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.62\textwidth]{fig/LAB_1_mapa_pequeno.png}
+\caption{Mapa \texttt{LAB\_1.pgm} guardado por el UAV (blanco: libre; negro y gris: paredes; la franja gris arriba y abajo es la zona vista a través de la salida y la entrada). Reproduce el plano del laberinto, equivalente a la Fig.~3.5 de la referencia.}
+\label{fig:lab1}
+\end{figure}
+
+\begin{lstlisting}[caption={Archivo del mapa guardado (\texttt{LAB\_1.yaml}). El origen $(-7{,}431;\,-6{,}892)$ indica que el mapa está en coordenadas del mundo, requisito para que la pose inicial $(0,-6)$ del TurtleBot3 sea válida. Resolución: 5~cm por celda.}]
+image: LAB_1.pgm
+mode: trinary
+resolution: 0.050
+origin: [-7.431, -6.892, 0]
+negate: 0
+occupied_thresh: 0.65
+free_thresh: 0.196
+\end{lstlisting}
+
+\begin{lstlisting}[caption={Nodos activos durante el mapeo (\texttt{ros2 node list}), equivalente al \texttt{rosnode list} de la referencia.}]
+/launch_ros_8759
+/ros_gz_bridge
+/rviz2
+/slam_toolbox
+/static_transform_publisher_GlCviUIbGbwI58b4
+/transform_listener_impl_577abec106f0
+/transform_listener_impl_652257732c90
+/uav_auto_slam
+\end{lstlisting}
+
+\subsection{LABERINTO: navegación del TurtleBot3}\label{sec:nav}
+Se cargó \texttt{LAB\_1.yaml} y el robot se localizó con AMCL. Con el sistema en marcha, los nodos de navegación fueron:
+
+\begin{lstlisting}[caption={Nodos de navegación activos (\texttt{ros2 node list} filtrado) y estado del ciclo de vida de Nav2 (\texttt{ros2 lifecycle get}).}]
+/amcl  /behavior_server  /controller_server  /map_server
+/smoother_server  /velocity_smoother  /waypoint_follower
+controller_server: active [3]      planner_server: active [3]
+bt_navigator:      active [3]      collision_monitor: active [3]
+\end{lstlisting}
+
+La referencia hace tres pruebas con el comando \emph{2D Nav Goal} de RViz; se repitieron las mismas con metas equivalentes en este laberinto (tabla~\ref{tab:nav}). El \textbf{video~2} muestra al TurtleBot3 siguiendo una meta sobre el mapa guardado.
+
+\begin{table}[H]
+\centering
+\caption{Pruebas de navegación en el laberinto. Las metas son las propuestas para este plano; los tiempos y resultados de cada prueba se completan con el video~2. A la derecha, los valores de la referencia (otro plano y otras coordenadas, solo orientativos).}
+\label{tab:nav}
+\begin{tabularx}{\textwidth}{@{}clXccX@{}}
+\toprule
+\textbf{Prueba} & \textbf{Meta} & \textbf{Destino} & \textbf{Tiempo} & \textbf{Resultado} & \textbf{Referencia} \\
+\midrule
+(a) & $(0;\,5{,}5)$ & Salida superior & \todo{medir} & \todo{completar} & 100 s, logrado \\
+(b) & $(5{,}8;\,4{,}2)$ & Esquina superior derecha & \todo{medir} & \todo{completar} & 220 s, logrado \\
+(c) & $(0;\,-9)$ & Punto fuera del mapa, abajo & \todo{medir} & \todo{completar} & 155 s, logrado \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\begin{subfigure}[b]{0.49\textwidth}
+  \includegraphics[width=\textwidth]{fig/lab_nav_rviz1.png}
+  \caption{Meta puesta; ruta planificada y partículas AMCL.}
+\end{subfigure}\hfill
+\begin{subfigure}[b]{0.49\textwidth}
+  \includegraphics[width=\textwidth]{fig/lab_nav_rviz2.png}
+  \caption{Escaneo desalineado antes del ajuste de AMCL.}
+\end{subfigure}
+\caption{RViz durante la navegación sobre \texttt{LAB\_1}: mapa, costmap inflado (halo de color alrededor de las paredes), ruta (roja), partículas de AMCL (verde) y escaneo láser (magenta). En (b) el escaneo no coincide con las paredes: la localización divergió, y fue lo que motivó los ajustes de la sección~\ref{sec:problemas}.}
+\label{fig:nav}
+\end{figure}
+
+\subsection{CASA: mapeo con el UAV}
+Se generó el escenario de seis habitaciones (figura~\ref{fig:rutahouse}) y se calculó su ruta automática con el mismo método del laberinto: 158 puntos que recorren el lobby y entran a cada habitación por sus puertas. Antes de volarla en Gazebo se probó en una simulación 2D con ruido en el LiDAR y tres semillas aleatorias:
+
+\begin{table}[H]
+\centering
+\caption{Prueba previa 2D de la ruta de la casa (3 semillas).}
+\label{tab:casa2d}
+\begin{tabular}{@{}lc@{}}
+\toprule
+\textbf{Resultado} & \textbf{Valor} \\
+\midrule
+Duración de la ruta & 191 s (simulados) \\
+Recorrido & 95,1 m \\
+Cobertura del espacio libre & 100\,\% \\
+Colisiones & 0 \\
+Holgura mínima a las paredes & $\approx$ 0,3 m \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+La referencia reporta 4~s de arranque y 240~s de mapeo manual en esta casa. En Gazebo, el \textbf{video~3} muestra el mapeo de la casa con el UAV. Los tiempos medidos en Gazebo y el mapa guardado (\texttt{HOUSE\_1}) se agregan en la figura~\ref{fig:house1} con la captura real.
+
+\begin{figure}[H]
+\centering
+\IfFileExists{fig/HOUSE_1_real.png}{%
+  \includegraphics[width=0.62\textwidth]{fig/HOUSE_1_real.png}\\[2pt]
+  \textbf{Mapa \texttt{HOUSE\_1.pgm} guardado en Gazebo.}}{%
+  \fbox{\parbox{0.8\textwidth}{\centering\vspace{1.2cm}\todo{Insertar aquí la captura de \texttt{HOUSE\_1.pgm}: guardarla como \texttt{fig/HOUSE\_1\_real.png} y volver a compilar.}\vspace{1.2cm}}}\\[4pt]
+  \textbf{Vista previa estimada (no es el mapa de Gazebo):}\\[2pt]
+  \includegraphics[width=0.5\textwidth]{fig/HOUSE_1_estimado.png}}
+\caption{Mapa de la casa. Mientras no se inserte la captura real, se muestra una estimación por simulación 2D (gris: desconocido; blanco: libre; negro: paredes), con el abanico libre que el LiDAR ve a través de la entrada inferior.}
+\label{fig:house1}
+\end{figure}
+
+\subsection{Escenario previo de dos habitaciones}
+En el informe de avance 2 se mapeó un primer escenario sencillo, de 10~m $\times$ 8~m, con dos habitaciones, una puerta y una caja. Sirvió para validar la cadena completa (Gazebo, \emph{bridge}, SLAM y guardado del mapa). Un hallazgo fue que la caja de 1~m de altura no aparece en el mapa porque el plano del LiDAR queda por encima de ella: el LiDAR 2D solo ve obstáculos que cortan su plano.
+
+\begin{figure}[H]
+\centering
+\begin{subfigure}[b]{0.49\textwidth}
+  \includegraphics[width=\textwidth]{fig/prev_gazebo_house.png}
+  \caption{Escenario en Gazebo Sim.}
+\end{subfigure}\hfill
+\begin{subfigure}[b]{0.43\textwidth}
+  \includegraphics[width=\textwidth]{fig/prev_house_pgm.png}
+  \caption{Mapa guardado (\texttt{house.pgm}).}
+\end{subfigure}
+\caption{Escenario previo de dos habitaciones, del informe de avance 2.}
+\end{figure}
+
+\subsection{Videos de evidencia}
+\begin{table}[H]
+\centering
+\caption{Videos del trabajo.}
+\label{tab:videos}
+\begin{tabularx}{\textwidth}{@{}clX@{}}
+\toprule
+\textbf{N.º} & \textbf{Contenido} & \textbf{Enlace} \\
+\midrule
+1 & SLAM con el UAV en el escenario LABERINTO & \href{https://drive.google.com/file/d/14GywS3Cef-DRifgDw75yrxoPZssL5tmN/view?usp=drive_link}{Abrir video en Drive} \\
+2 & Navegación del TurtleBot3 hacia una meta en el LABERINTO, con el mapa guardado & \href{https://drive.google.com/file/d/1lR7VmFwsgoOF3SPBiKb-1txJYkPwfjG6/view?usp=drive_link}{Abrir video en Drive} \\
+3 & SLAM con el UAV en el escenario CASA & \href{https://drive.google.com/file/d/11fRok-twWzg4FRv0p8ZQnh4-pvgESCPN/view?usp=drive_link}{Abrir video en Drive} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+%% ---------------------------------------------------------------- 7
+\section{Problemas encontrados y soluciones}\label{sec:problemas}
+\begin{longtable}{@{}p{3.3cm}p{4.6cm}p{6.7cm}@{}}
+\caption{Problemas del desarrollo y cómo se resolvieron.}\label{tab:problemas}\\
+\toprule
+\textbf{Síntoma} & \textbf{Causa} & \textbf{Solución} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Síntoma} & \textbf{Causa} & \textbf{Solución} \\
+\midrule
+\endhead
+RViz vacío al abrir el SLAM & La vista \texttt{TopDownOrthographic} del archivo de RViz no se cargaba & Usar la vista \texttt{XYOrbit} (distancia 22, \emph{pitch} 1,5707, \emph{yaw} $-1{,}5708$) \\
+Mapa torcido con teleoperación & \emph{slam\_toolbox} corregía una odometría que ya era exacta & \texttt{use\_scan\_matching: false} y \texttt{do\_loop\_closure: false}; menor velocidad; mapeo automático \\
+Nav2 rechaza las metas (\emph{Action server is inactive}) & La cadena de activación de Nav2 se abortó porque faltaba la transformada \texttt{map}$\to$\texttt{odom} al arrancar & Arrancar Nav2 con retraso y, si hace falta, activar los nodos a mano en orden: controlador, \emph{smoother}, planificador, comportamientos, \texttt{bt\_navigator}, seguidor de puntos, suavizador de velocidad y \texttt{collision\_monitor} \\
+El robot traza la ruta pero no se mueve & El \texttt{collision\_monitor} descartaba el escaneo por llegar con 0,23--0,26~s de retraso y detenía al robot (``\emph{Robot to stop due to invalid source}'') & Subir \texttt{source\_timeout} a 2,0~s y \texttt{transform\_tolerance} a 1,0~s en \texttt{nav2\_lab.yaml}; es consecuencia del render por software \\
+Escaneo desalineado con las paredes; el robot se pierde & AMCL divergió: el punto de partida está en la entrada, abierta al sur y con paredes solo a los lados, y la simulación corre lenta & Pose inicial en los parámetros; \emph{2D Pose Estimate}; 500--3000 partículas, \texttt{laser\_max\_range} 3,5, \texttt{update\_min\_d} 0,05, \texttt{update\_min\_a} 0,1 y \texttt{recovery\_alpha\_slow/fast} 0,001/0,1 \\
+Odometría de ruedas fuera del mapa & La odometría de ruedas se desvía cuando el robot está atascado & No usarla como pose verdadera; la pose la da AMCL sobre el mapa \\
+Aviso de nodos con el mismo nombre (\texttt{/rviz2}) & Dos ventanas de RViz abiertas & Cerrar la que no corresponde \\
+\bottomrule
+\end{longtable}
+
+%% ---------------------------------------------------------------- 8
+\section{Proyección hacia la asistencia tras un sismo}
+Lo desarrollado cubre los dos primeros pasos del concepto (figura~\ref{fig:concepto}): obtener un mapa con un UAV y navegar sobre él con un robot terrestre. Para llegar a la aplicación de rescate falta lo siguiente:
+
+\begin{table}[H]
+\centering
+\caption{Brecha entre el prototipo y la aplicación.}
+\label{tab:brecha}
+\begin{tabularx}{\textwidth}{@{}lXX@{}}
+\toprule
+\textbf{Capacidad} & \textbf{Prototipo actual} & \textbf{Lo que falta} \\
+\midrule
+Exploración & Ruta planificada sobre el plano conocido & Exploración autónoma de espacios desconocidos (fronteras); varios drones \\
+Mapa & 2D de ocupación & Escombros irregulares, mapa 3D o multinivel, zonas en riesgo de colapso \\
+Obstáculos & Paredes y puertas & Obstáculos bajos y altos que el LiDAR 2D no ve \\
+Personas & --- & Cámara visible o térmica y marcación de la persona en el mapa \\
+Ruta del UGV & Nav2 sobre el mapa del UAV & Terreno irregular y bloqueos dinámicos \\
+Suministros & --- & Modelo del robot con carga y mecanismo de entrega \\
+Operación & Simulación & Supervisión humana, comunicaciones dentro de estructuras, pruebas reales \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Conclusiones y trabajo futuro}
+\begin{itemize}[leftmargin=1.4cm]
+  \item Se reprodujo en ROS~2 Jazzy y Gazebo Sim la cadena UAV $\rightarrow$ mapa $\rightarrow$ UGV de la referencia, en el escenario laberinto y con el escenario casa preparado.
+  \item El mapa del laberinto guardado por el UAV reproduce el plano y conserva las coordenadas del mundo, lo que permitió usarlo directamente para la navegación del TurtleBot3.
+  \item El mapeo automático redujo el tiempo de mapeo respecto al manual de la referencia (289~s frente a 360~s) y lo hizo repetible, con la salvedad de que usa un plano conocido.
+  \item La navegación requirió ajustes por el rendimiento de la máquina virtual: tolerancias del \texttt{collision\_monitor} y de TF, y parámetros de AMCL.
+  \item La detección de personas, la entrega de suministros y el manejo de escombros siguen pendientes.
+\end{itemize}
+
+\textbf{Próximos pasos:} (1) completar las tablas de tiempos de la casa y de las tres pruebas de navegación, y agregar la captura real de \texttt{HOUSE\_1}; (2) navegar en la casa con las tres pruebas análogas a las de la referencia; (3) sustituir la ruta planificada por exploración autónoma; (4) agregar una cámara al UAV y marcar en el mapa objetos que representen personas; (5) incorporar al UGV un modelo con carga.
+
+%% ---------------------------------------------------------------- GLOSARIO
+\section*{Glosario}
+\addcontentsline{toc}{section}{Glosario}
+\begin{description}[leftmargin=0.4cm,style=nextline,itemsep=3pt]
+  \item[AMCL] \emph{Adaptive Monte Carlo Localization}. Método que estima la posición del robot sobre un mapa conocido con un conjunto de partículas; en RViz se ven como puntos verdes.
+  \item[Cuadricóptero (\emph{quadrotor})] Dron de cuatro hélices. Aquí se simula con un cuerpo rígido que se mueve por velocidad.
+  \item[\emph{collision\_monitor}] Nodo de Nav2 que detiene al robot si detecta un obstáculo muy cerca o si deja de recibir datos válidos del sensor.
+  \item[Costmap] Mapa de costos que Nav2 construye a partir del mapa y del sensor; marca las paredes y un halo de seguridad (inflado) alrededor.
+  \item[Esqueleto (de un espacio libre)] Línea central del espacio libre, equidistante de las paredes; se usó para calcular la ruta de cobertura.
+  \item[Gazebo Sim] Simulador 3D de robots (versión \emph{Harmonic}); también llamado \emph{gz sim}.
+  \item[LiDAR] Sensor que mide distancias con un haz láser giratorio; el de 2D da un corte horizontal del entorno.
+  \item[Mapa de ocupación] Cuadrícula que indica qué celdas están libres, ocupadas o son desconocidas; se guarda como imagen \texttt{.pgm} más un archivo \texttt{.yaml}.
+  \item[Nav2] Pila de navegación de ROS~2: planificación de rutas, control y comportamientos de recuperación; reemplaza a \emph{move\_base}.
+  \item[Nodo / tópico / servicio] Un nodo es un programa de ROS; un tópico es un canal por el que los nodos publican y reciben mensajes; un servicio es una llamada puntual de petición y respuesta.
+  \item[Odometría] Estimación de la posición a partir del movimiento propio. En el UAV viene exacta del simulador; en el TurtleBot3 viene de las ruedas y se desvía.
+  \item[Pose] Posición y orientación de un robot.
+  \item[PGM / YAML] Formatos del mapa guardado: la imagen en escala de grises y el archivo con su resolución, origen y umbrales.
+  \item[ROS 2 Jazzy] Versión del \emph{Robot Operating System} 2 usada en este trabajo (sobre Ubuntu 24.04).
+  \item[\emph{ros\_gz\_bridge}] Puente que traslada mensajes entre Gazebo Sim y ROS~2.
+  \item[RTF (\emph{real time factor})] Relación entre el tiempo simulado y el real; 70\,\% significa que la simulación va más lenta que el reloj.
+  \item[RViz2] Herramienta de visualización de ROS~2 (mapa, sensores, rutas) y de envío de metas.
+  \item[SDF] Formato de descripción de mundos y modelos de Gazebo Sim.
+  \item[SLAM] Mapeo y localización simultáneos.
+  \item[\emph{slam\_toolbox}] Paquete de ROS~2 que realiza SLAM 2D; aquí en modo \emph{online\_async}.
+  \item[TF] Sistema de transformadas de ROS~2 entre marcos de referencia (mapa, odometría, cuerpo, sensor).
+  \item[Teleoperación] Control manual de un robot con teclado o mando.
+  \item[TurtleBot3 (\emph{burger})] Robot móvil terrestre pequeño de dos ruedas, usado como UGV.
+  \item[UAV / UGV] Vehículo aéreo / terrestre no tripulado.
+  \item[Ciclo de vida (\emph{lifecycle})] Estados por los que pasa un nodo de Nav2 (no configurado, inactivo, activo); debe estar \emph{activo} para funcionar.
+\end{description}
+
+%% ---------------------------------------------------------------- REFERENCIAS
+\begin{thebibliography}{9}
+\bibitem{aldas2022} E.~J. Aldás López, \emph{Control cooperativo de un sistema multi-agente para la resolución de tareas complementarias}, Trabajo de integración curricular, Escuela Politécnica Nacional, Quito, agosto de 2022. Director: P.~J. Cruz Dávalos.
+\bibitem{macenski2021} S.~Macenski e I.~Jambrecic, ``SLAM Toolbox: SLAM for the dynamic world'', \emph{Journal of Open Source Software}, vol.~6, n.º~61, 2021.
+\bibitem{macenski2020} S.~Macenski \emph{et al.}, ``The Marathon 2: A Navigation System'', \emph{IEEE/RSJ IROS}, 2020. (Nav2).
+\bibitem{ros2} Open Robotics, \emph{ROS 2 Jazzy Jalisco Documentation}, \url{https://docs.ros.org/en/jazzy/}.
+\bibitem{gz} Open Robotics, \emph{Gazebo Sim (Harmonic) Documentation}, \url{https://gazebosim.org/docs/harmonic/}.
+\end{thebibliography}
+
+\end{document}
